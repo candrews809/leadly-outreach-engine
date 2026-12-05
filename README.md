@@ -1,6 +1,6 @@
 # leadly-outreach-engine
 
-The cold-email pipeline I built to sell [Leadly](https://github.com/candrews809/leadly-saas). It pulls prospects, filters them, sends in throttled batches, and tracks every reply, opt-out and bounce, with safety gates at each step.
+The cold-email pipeline I built to sell [Leadly](https://github.com/candrews809/leadly). It pulls prospects, filters them, sends in throttled batches, and tracks every reply, opt-out and bounce, with safety gates at each step.
 
 ## Pipeline
 
