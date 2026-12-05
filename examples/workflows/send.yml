@@ -1,0 +1,88 @@
+name: Leadly daily send
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry = build queue only, send = really send'
+        type: choice
+        options: [dry, send]
+        default: dry
+      limit:
+        description: 'queue size (max 125, minus anything sent today)'
+        default: '5'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leadly-state
+  cancel-in-progress: false
+
+env:
+  TZ: America/Chicago
+  LEADLY_HOME: ${{ github.workspace }}
+  LEADLY_END_DATE: '2026-10-31'
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -q requests
+
+      - name: Restore send log
+        run: python3 state_sync.py load
+
+      - name: Campaign window
+        id: win
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [[ "$(date +%F)" > "$LEADLY_END_DATE" ]]; then
+            echo "Campaign ended $LEADLY_END_DATE - not sending."; echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bounce gate
+        if: steps.win.outputs.go == 'yes'
+        run: python3 state_sync.py gate
+
+      - name: Pull from SalesHandy and send
+        if: steps.win.outputs.go == 'yes'
+        env:
+          SALESHANDY_API_KEY: ${{ secrets.SALESHANDY_API_KEY }}
+          HOSTINGER_USER_1: ${{ secrets.HOSTINGER_USER_1 }}
+          HOSTINGER_PW_1: ${{ secrets.HOSTINGER_PW_1 }}
+          HOSTINGER_USER_2: ${{ secrets.HOSTINGER_USER_2 }}
+          HOSTINGER_PW_2: ${{ secrets.HOSTINGER_PW_2 }}
+          HOSTINGER_USER_3: ${{ secrets.HOSTINGER_USER_3 }}
+          HOSTINGER_PW_3: ${{ secrets.HOSTINGER_PW_3 }}
+          HOSTINGER_USER_4: ${{ secrets.HOSTINGER_USER_4 }}
+          HOSTINGER_PW_4: ${{ secrets.HOSTINGER_PW_4 }}
+          HOSTINGER_USER_5: ${{ secrets.HOSTINGER_USER_5 }}
+          HOSTINGER_PW_5: ${{ secrets.HOSTINGER_PW_5 }}
+          LEADLY_SYNC_CMD: >-
+            python3 state_sync.py dump && git add state &&
+            (git diff --cached --quiet || git commit -qm "send log $(date +%F_%H%M)") && git push -q
+        run: |
+          git config user.name "leadly-bot"
+          git config user.email "leadly-bot@users.noreply.github.com"
+          MODE="${{ inputs.mode || 'send' }}"
+          LIMIT="${{ inputs.limit || '65' }}"
+          python3 leadly_send.py --limit "$LIMIT" | tee dry.log
+          QUEUE=$(sed -n 's/^QUEUE_JSON=//p' dry.log)
+          if [ -z "$QUEUE" ]; then echo "No queue built - nothing to send."; exit 0; fi
+          if [ "$MODE" != "send" ]; then echo "Dry run only - nothing sent."; exit 0; fi
+          python3 leadly_send.py --send --queue "$QUEUE"
+
+      - name: Save send log
+        if: always() && steps.win.outputs.go == 'yes'
+        run: |
+          git config user.name "leadly-bot"
+          git config user.email "leadly-bot@users.noreply.github.com"
+          python3 state_sync.py dump && git add state
+          git diff --cached --quiet || (git commit -qm "send log $(date +%F_%H%M)" && git push -q)

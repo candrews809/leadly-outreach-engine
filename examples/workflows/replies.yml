@@ -1,0 +1,46 @@
+name: Leadly reply and bounce check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leadly-state
+  cancel-in-progress: false
+
+env:
+  TZ: America/Chicago
+  LEADLY_HOME: ${{ github.workspace }}
+
+jobs:
+  replies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -q requests
+      - run: python3 state_sync.py load
+      - name: Read all 5 inboxes (read-only)
+        env:
+          HOSTINGER_USER_1: ${{ secrets.HOSTINGER_USER_1 }}
+          HOSTINGER_PW_1: ${{ secrets.HOSTINGER_PW_1 }}
+          HOSTINGER_USER_2: ${{ secrets.HOSTINGER_USER_2 }}
+          HOSTINGER_PW_2: ${{ secrets.HOSTINGER_PW_2 }}
+          HOSTINGER_USER_3: ${{ secrets.HOSTINGER_USER_3 }}
+          HOSTINGER_PW_3: ${{ secrets.HOSTINGER_PW_3 }}
+          HOSTINGER_USER_4: ${{ secrets.HOSTINGER_USER_4 }}
+          HOSTINGER_PW_4: ${{ secrets.HOSTINGER_PW_4 }}
+          HOSTINGER_USER_5: ${{ secrets.HOSTINGER_USER_5 }}
+          HOSTINGER_PW_5: ${{ secrets.HOSTINGER_PW_5 }}
+        run: python3 leadly_replies.py
+      - name: Save send log
+        run: |
+          git config user.name "leadly-bot"
+          git config user.email "leadly-bot@users.noreply.github.com"
+          python3 state_sync.py dump && git add state
+          git diff --cached --quiet || (git commit -qm "replies $(date +%F_%H%M)" && git push -q)
